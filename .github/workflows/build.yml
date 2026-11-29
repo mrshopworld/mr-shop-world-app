@@ -47,19 +47,27 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           cd temp_app/android
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > app/upload-keystore.jks
-            echo "storePassword=$STORE_PASSWORD" > key.properties
-            echo "keyPassword=$KEY_PASSWORD" >> key.properties
-            echo "keyAlias=$KEY_ALIAS" >> key.properties
-            echo "storeFile=upload-keystore.jks" >> key.properties
-          else
-            keytool -genkey -v -keystore app/upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias mrshopworld -storepass mrshop123456 -keypass mrshop123456 -dname "CN=MR Shop World, OU=IT, O=MR Shop World, L=Dhaka, S=Dhaka, C=BD"
-            echo "storePassword=mrshop123456" > key.properties
-            echo "keyPassword=mrshop123456" >> key.properties
-            echo "keyAlias=mrshopworld" >> key.properties
-            echo "storeFile=upload-keystore.jks" >> key.properties
+          # The upload keystore comes ONLY from the GitHub secret
+          # KEYSTORE_BASE64, and its passwords ONLY from the
+          # STORE_PASSWORD / KEY_PASSWORD / KEY_ALIAS secrets.
+          # There is deliberately NO hardcoded fallback password and NO
+          # fresh-keystore generation here: a hardcoded password in this
+          # public repo leaked the keystore password (GitGuardian alert,
+          # 2026-11-29), and a fresh keystore would sign with a different
+          # key that Play would refuse. If a secret is missing or the
+          # keystore cannot be read, fail loudly so it is fixed at the
+          # source instead of silently building a wrongly-signed AAB.
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "ERROR: KEYSTORE_BASE64 secret is empty. Set the permanent MR Shop World upload keystore in GitHub Secrets and re-run." && exit 1
           fi
+          if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "ERROR: STORE_PASSWORD, KEY_PASSWORD and KEY_ALIAS secrets must all be set." && exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > app/upload-keystore.jks
+          echo "storePassword=$STORE_PASSWORD" > key.properties
+          echo "keyPassword=$KEY_PASSWORD" >> key.properties
+          echo "keyAlias=$KEY_ALIAS" >> key.properties
+          echo "storeFile=upload-keystore.jks" >> key.properties
 
           # Diagnostics: print the decoded keystore's size and hash, and the
           # secret's length and hash, so a mangled secret value can be proven
@@ -75,22 +83,14 @@ jobs:
           # "Failed to read key from store ... : null", and run #19 failed
           # here with keytool EOFException, meaning the decoded keystore
           # file is corrupt (the secret value was mangled when typed in).
-          # If it cannot be read, generate a fresh valid upload keystore
-          # for this build instead of failing: the artifact always
-          # contains the keystore that signed the AAB, so save it.
-          if keytool -list -keystore app/upload-keystore.jks -storepass "${STORE_PASSWORD:-mrshop123456}" -alias "${KEY_ALIAS:-mrshopworld}" > /tmp/keytool_check.log 2>&1; then
+          # If it cannot be read, fail loudly — do NOT generate a fresh
+          # keystore (see note above).
+          if keytool -list -keystore app/upload-keystore.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" > /tmp/keytool_check.log 2>&1; then
             echo "Keystore verified: alias and password work."
           else
-            echo "WARNING: keystore from secret could not be read, generating a fresh upload keystore for this build."
+            echo "ERROR: keystore from secret could not be read with the given alias/password. Fix the KEYSTORE_BASE64 / STORE_PASSWORD / KEY_PASSWORD / KEY_ALIAS secrets and re-run. Do not build with a different keystore."
             cat /tmp/keytool_check.log || true
-            rm -f app/upload-keystore.jks
-            keytool -genkey -v -keystore app/upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias mrshopworld -storepass mrshop123456 -keypass mrshop123456 -dname "CN=MR Shop World, OU=IT, O=MR Shop World, L=Dhaka, S=Dhaka, C=BD"
-            echo "storePassword=mrshop123456" > key.properties
-            echo "keyPassword=mrshop123456" >> key.properties
-            echo "keyAlias=mrshopworld" >> key.properties
-            echo "storeFile=upload-keystore.jks" >> key.properties
-            keytool -list -keystore app/upload-keystore.jks -storepass mrshop123456 -alias mrshopworld
-            echo "Fresh keystore generated and verified. Save this keystore as the KEYSTORE_BASE64 secret before the next build."
+            exit 1
           fi
 
           # Fix release signing in app/build.gradle(.kts) with Python.
