@@ -1,7 +1,7 @@
 name: mr_shop_world
 description: MR Shop World Official App
 publish_to: 'none'
-version: 1.0.2+3
+version: 1.0.3+4
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -30,4 +30,3 @@ flutter:
   uses-material-design: true
   assets:
     - logo.jpg
-    
