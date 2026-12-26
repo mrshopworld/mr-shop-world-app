@@ -136,8 +136,8 @@ jobs:
 
       - name: Verify outputs exist
         run: |
-          ls -lh main-app/build/app/outputs/bundle/release/app-release.aab
-          ls -lh main-app/build/app/outputs/flutter-apk/app-release.apk
+          ls -lh build/app/outputs/bundle/release/app-release.aab
+          ls -lh build/app/outputs/flutter-apk/app-release.apk
 
       # Artifact = AAB + APK ONLY. Never add upload-keystore.jks,
       # key.properties, or any secret-bearing file here.
